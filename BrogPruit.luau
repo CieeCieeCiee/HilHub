@@ -476,6 +476,33 @@ end
 -- GACHA FRUIT AUTO BUY (REMOTE JARAK JAUH + UI FALLBACK)
 --==================================================
 
+-- Opsional: tutup otomatis animasi spin "Zioles' Gacha Box" saat muncul
+local autoCloseSpinner = false
+playerGui.ChildAdded:Connect(function(child)
+    if autoCloseSpinner and child.Name == "SpinnerWindow" then
+        task.wait(0.1)
+        child:Destroy()
+    end
+end)
+
+-- Fungsi opsional untuk langsung simpan buah hasil Gacha ke Inventory
+local function storeRolledFruit(commF)
+    task.wait(0.5)
+    for _, container in ipairs({player.Backpack, character}) do
+        if container then
+            for _, tool in ipairs(container:GetChildren()) do
+                if tool:IsA("Tool") and string.find(tool.Name, "Fruit") then
+                    local ori = tool:GetAttribute("OriginalName") or tool.Name
+                    pcall(function()
+                        commF:InvokeServer("StoreFruit", ori, tool)
+                    end)
+                end
+            end
+        end
+    end
+end
+
+-- Fungsi Gacha Fruit Jarak Jauh (berdasarkan pola DLCBoxData)
 local function buyGachaFruit()
     if gachaBusy then return end
     gachaBusy = true
@@ -487,48 +514,37 @@ local function buyGachaFruit()
 
     local remotes = ReplicatedStorage:FindFirstChild("Remotes")
     local commF = remotes and remotes:FindFirstChild("CommF_")
-    local boughtViaRemote = false
 
-    if commF then
-        -- Cek status Gacha terlebih dahulu
-        pcall(function()
-            return commF:InvokeServer("Cousin", "Check")
+    if not commF then
+        statusLabel.Text = "Status: CommF_ tidak ditemukan"
+        statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
+    else
+        local ok, res = pcall(function()
+            return commF:InvokeServer("Cousin", "DLCBoxData")
         end)
 
-        -- Beli langsung dengan nominal Beli otomatis dari server
-        local okBuy, buyRes = pcall(function()
-            return commF:InvokeServer("Cousin", "Buy")
-        end)
+        -- Cadangan jika server masih pakai argumen "Buy"
+        if not ok or res == nil or res == false then
+            local ok2, res2 = pcall(function()
+                return commF:InvokeServer("Cousin", "Buy")
+            end)
+            if ok2 and res2 ~= nil then
+                ok, res = ok2, res2
+            end
+        end
 
-        if okBuy then
-            boughtViaRemote = true
-            if type(buyRes) == "string" and buyRes ~= "" then
-                statusLabel.Text = "Status: " .. buyRes
+        if ok then
+            if type(res) == "string" and res ~= "" then
+                statusLabel.Text = "Status: " .. res
                 statusLabel.TextColor3 = Color3.fromRGB(255, 180, 80)
             else
-                statusLabel.Text = "Status: Gacha berhasil dibeli!"
+                statusLabel.Text = "Status: Gacha dikirim! Cek tas/spin"
                 statusLabel.TextColor3 = Color3.fromRGB(100, 255, 100)
+                -- Aktifkan baris di bawah kalau mau buah otomatis disimpan ke inventory:
+                -- storeRolledFruit(commF)
             end
-        end
-    end
-
-    -- Fallback jika Remote tidak ditemukan / gagal: klik dialog & tombol nominal Beli otomatis
-    if not boughtViaRemote then
-        local npc = findTargetNPC()
-        if npc and hrp and hrp.Parent then
-            local okPivot, pivot = pcall(function() return npc:GetPivot() end)
-            if okPivot and pivot and (hrp.Position - pivot.Position).Magnitude <= INTERACT_DISTANCE then
-                talkToNPC(npc)
-                task.wait(0.3)
-            end
-        end
-
-        local clicked, priceText = autoClickGachaUI(4)
-        if clicked then
-            statusLabel.Text = "Status: Dibeli (" .. tostring(priceText) .. ")"
-            statusLabel.TextColor3 = Color3.fromRGB(100, 255, 100)
         else
-            statusLabel.Text = "Status: Remote/UI Gacha tidak ditemukan"
+            statusLabel.Text = "Status: Error invoke Gacha"
             statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
         end
     end
